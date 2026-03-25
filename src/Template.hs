@@ -1,5 +1,22 @@
 module Template
-  ( main
+  ( GameState (..),
+    Input (..),
+    initialState,
+    emptyInput,
+    boardWidth,
+    boardHeight,
+    paddleSize,
+    maxScore,
+    ballMoveEveryNFrames,
+    main,
+    applyKey,
+    stepGame,
+    movePaddles,
+    moveBall,
+    reboundY,
+    resetAfterScore,
+    withinPaddle,
+    clampPaddle
   )
 where
 
@@ -32,12 +49,14 @@ data GameState = GameState
     frameCount :: !Int,
     isRunning :: !Bool
   }
+  deriving (Eq, Show)
 
 data Input = Input
   { leftDelta :: !Int,
     rightDelta :: !Int,
     wantsQuit :: !Bool
   }
+  deriving (Eq, Show)
 
 data TerminalState = TerminalState
   { oldInBufferMode :: !BufferMode,
