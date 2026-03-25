@@ -29,6 +29,7 @@ data GameState = GameState
     ballVy :: !Int,
     leftScore :: !Int,
     rightScore :: !Int,
+    frameCount :: !Int,
     isRunning :: !Bool
   }
 
@@ -59,6 +60,9 @@ maxScore = 7
 frameMicros :: Int
 frameMicros = 33_333
 
+ballMoveEveryNFrames :: Int
+ballMoveEveryNFrames = 3
+
 leftPaddleX :: Int
 leftPaddleX = 2
 
@@ -76,6 +80,7 @@ initialState =
       ballVy = 1,
       leftScore = 0,
       rightScore = 0,
+      frameCount = 0,
       isRunning = True
     }
 
@@ -155,7 +160,15 @@ stepGame input state
   | rightScore moved >= maxScore = moved {isRunning = False}
   | otherwise = moved
   where
-    moved = moveBall (movePaddles input state)
+    moved = maybeMoveBall (movePaddles input state)
+
+maybeMoveBall :: GameState -> GameState
+maybeMoveBall state
+  | nextFrame `mod` ballMoveEveryNFrames == 0 =
+      (moveBall state) {frameCount = nextFrame}
+  | otherwise = state {frameCount = nextFrame}
+  where
+    nextFrame = frameCount state + 1
 
 movePaddles :: Input -> GameState -> GameState
 movePaddles input state =
@@ -217,7 +230,8 @@ resetAfterScore leftMissed state =
       ballX = boardWidth `div` 2,
       ballY = boardHeight `div` 2,
       ballVx = if leftMissed then 1 else -1,
-      ballVy = if even (leftScore state + rightScore state) then 1 else -1
+      ballVy = if even (leftScore state + rightScore state) then 1 else -1,
+      frameCount = 0
     }
 
 withinPaddle :: Int -> Int -> Bool
