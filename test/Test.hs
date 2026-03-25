@@ -3,6 +3,7 @@ module Main where
 import Test.Tasty
 import Test.Tasty.HUnit
 import Test.Tasty.QuickCheck as QC
+import System.Exit (ExitCode (ExitFailure, ExitSuccess))
 import qualified Template
 
 main :: IO ()
@@ -66,7 +67,13 @@ unitTests =
         Template.frameCount next @?= 0,
       testCase "stepGame stops when quit requested" $ do
         let next = Template.stepGame (Template.Input 0 0 True) Template.initialState
-        Template.isRunning next @?= False
+        Template.isRunning next @?= False,
+      testCase "chooseModel defaults to tinyllama" $ do
+        Template.chooseModel Nothing @?= "tinyllama:latest"
+        Template.chooseModel (Just "phi3:mini") @?= "phi3:mini",
+      testCase "needsOllamaStart only on failure" $ do
+        Template.needsOllamaStart ExitSuccess @?= False
+        Template.needsOllamaStart (ExitFailure 1) @?= True
     ]
 
 propertyTests :: TestTree

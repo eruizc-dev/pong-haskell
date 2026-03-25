@@ -8,6 +8,8 @@ module Template
     paddleSize,
     maxScore,
     ballMoveEveryNFrames,
+    chooseModel,
+    needsOllamaStart,
     main,
     applyKey,
     stepGame,
@@ -44,7 +46,15 @@ import Data.Char (toLower)
 import Data.List (isInfixOf)
 import System.Environment (lookupEnv)
 import System.Exit (ExitCode (ExitSuccess))
-import System.Process (readProcessWithExitCode)
+import System.Process
+  ( StdStream (NoStream),
+    createProcess,
+    proc,
+    readProcessWithExitCode,
+    std_err,
+    std_in,
+    std_out
+  )
 import qualified Graphics.Vty as V
 import qualified Graphics.Vty.CrossPlatform as VCross
 
@@ -136,6 +146,7 @@ emptyInput = Input 0 0 False
 
 main :: IO ()
 main = do
+  ensureOllamaReady
   chan <- newBChan 16
   void . forkIO . forever $ do
     threadDelay frameMicros
@@ -293,10 +304,33 @@ sendChatMessageIO state
   where
     msg = trim (chatDraft state)
 
+ensureOllamaReady :: IO ()
+ensureOllamaReady = do
+  envModel <- lookupEnv "OLLAMA_MODEL"
+  let model = chooseModel envModel
+  (status, _, _) <- readProcessWithExitCode "ollama" ["ps"] ""
+  if needsOllamaStart status
+    then startOllamaServer
+    else pure ()
+  void . forkIO $ do
+    _ <- readProcessWithExitCode "ollama" ["pull", model] ""
+    pure ()
+
+startOllamaServer :: IO ()
+startOllamaServer = do
+  _ <- createProcess (proc "ollama" ["serve"]) {std_in = NoStream, std_out = NoStream, std_err = NoStream}
+  pure ()
+
+chooseModel :: Maybe String -> String
+chooseModel envModel = maybe "tinyllama:latest" id envModel
+
+needsOllamaStart :: ExitCode -> Bool
+needsOllamaStart status = status /= ExitSuccess
+
 ollamaReply :: String -> GameState -> IO String
 ollamaReply msg state = do
   envModel <- lookupEnv "OLLAMA_MODEL"
-  let model = maybe "llama3.2:latest" id envModel
+  let model = chooseModel envModel
       prompt =
         unlines
           [ "You are " <> aiName <> ", an AI pong opponent in a terminal game.",
