@@ -12,6 +12,7 @@ module Template
     needsOllamaStart,
     main,
     applyKey,
+    applyRealtimeInput,
     stepGame,
     movePaddles,
     moveBall,
@@ -276,7 +277,7 @@ handleEvent event = do
         then put state {chatDraft = chatDraft state <> [c]}
         else
           let input = applyKey c emptyInput
-              next = stepGame input state
+              next = applyRealtimeInput input state
            in if wantsQuit input then halt else put next
     VtyEvent (V.EvKey V.KEsc []) -> halt
     _ -> pure ()
@@ -385,6 +386,11 @@ applyKey c input =
     'l' -> input {rightDelta = rightDelta input + 1}
     'q' -> input {wantsQuit = True}
     _ -> input
+
+applyRealtimeInput :: Input -> GameState -> GameState
+applyRealtimeInput input state
+  | wantsQuit input = state {isRunning = False}
+  | otherwise = movePaddles input state
 
 stepGame :: Input -> GameState -> GameState
 stepGame input state

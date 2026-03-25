@@ -68,6 +68,12 @@ unitTests =
       testCase "stepGame stops when quit requested" $ do
         let next = Template.stepGame (Template.Input 0 0 True) Template.initialState
         Template.isRunning next @?= False,
+      testCase "realtime input does not advance frame or ball" $ do
+        let state = Template.initialState
+            next = Template.applyRealtimeInput (Template.Input (-1) 1 False) state
+        Template.frameCount next @?= Template.frameCount state
+        Template.ballX next @?= Template.ballX state
+        Template.ballY next @?= Template.ballY state,
       testCase "chooseModel defaults to tinyllama" $ do
         Template.chooseModel Nothing @?= "tinyllama:latest"
         Template.chooseModel (Just "phi3:mini") @?= "phi3:mini",
