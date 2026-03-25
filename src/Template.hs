@@ -41,6 +41,7 @@ import Control.Concurrent (forkIO, threadDelay)
 import Control.Monad (forever, void)
 import Control.Monad.State.Class (get, put)
 import Data.Char (toLower)
+import Data.List (isInfixOf)
 import qualified Graphics.Vty as V
 import qualified Graphics.Vty.CrossPlatform as VCross
 
@@ -54,6 +55,9 @@ data GameState = GameState
     leftScore :: !Int,
     rightScore :: !Int,
     frameCount :: !Int,
+    chatDraft :: String,
+    chatLog :: [String],
+    chatFocused :: !Bool,
     isRunning :: !Bool
   }
   deriving (Eq, Show)
@@ -91,6 +95,12 @@ frameMicros = 33_333
 ballMoveEveryNFrames :: Int
 ballMoveEveryNFrames = 3
 
+chatLogLimit :: Int
+chatLogLimit = 40
+
+chatVisibleLines :: Int
+chatVisibleLines = 6
+
 singlePlayer :: Bool
 singlePlayer = True
 
@@ -112,6 +122,9 @@ initialState =
       leftScore = 0,
       rightScore = 0,
       frameCount = 0,
+      chatDraft = "",
+      chatLog = [aiName <> ": i am Mope-9000. tab to chat with me."],
+      chatFocused = False,
       isRunning = True
     }
 
@@ -145,13 +158,15 @@ drawUI state =
   where
     ui =
       str "Terminal Pong (Brick)" <=>
-      str ("Singleplayer vs " <> aiName <> ": You are left paddle (W/S). Quit: Q") <=>
+      str ("Singleplayer vs " <> aiName <> ": W/S move, Tab chat, Q quit") <=>
       str ("Score " <> show (leftScore state) <> " : " <> show (rightScore state) <> " (first to " <> show maxScore <> ")") <=>
       str "" <=>
       boardWidget state <=>
       str "" <=>
       withAttr (attrName "ai") (str (aiName <> " (AI Opponent)")) <=>
       padLeftRight 2 (portraitWidget state) <=>
+      str "" <=>
+      chatWidget state <=>
       endLine
     endLine
       | isRunning state = str ""
@@ -165,6 +180,22 @@ boardWidget state =
 portraitWidget :: GameState -> Widget Name
 portraitWidget state =
   foldr (<=>) (str "") (map str (aiPortrait state))
+
+chatWidget :: GameState -> Widget Name
+chatWidget state =
+  withAttr (attrName "chat") $
+    str ("Chat " <> focusLabel) <=>
+    foldr (<=>) (str "") (map str recentLines) <=>
+    str draftLine
+  where
+    focusLabel
+      | chatFocused state = "(active, Enter sends)"
+      | otherwise = "(Tab to focus)"
+    recentLines = takeLast chatVisibleLines (chatLog state)
+    cursor
+      | chatFocused state = "_"
+      | otherwise = ""
+    draftLine = "> " <> chatDraft state <> cursor
 
 aiPortrait :: GameState -> [String]
 aiPortrait state
@@ -206,14 +237,31 @@ handleEvent :: BrickEvent Name Tick -> EventM Name GameState ()
 handleEvent event = do
   state <- get
   case event of
+    VtyEvent (V.EvKey (V.KChar '\t') []) ->
+      put state {chatFocused = not (chatFocused state)}
+    VtyEvent (V.EvKey V.KEnter []) ->
+      if chatFocused state
+        then put (sendChatMessage state)
+        else pure ()
+    VtyEvent (V.EvKey V.KBS []) ->
+      if chatFocused state
+        then put state {chatDraft = dropLast (chatDraft state)}
+        else pure ()
+    VtyEvent (V.EvKey V.KDel []) ->
+      if chatFocused state
+        then put state {chatDraft = dropLast (chatDraft state)}
+        else pure ()
     AppEvent Tick ->
       if isRunning state
         then put (stepGame emptyInput state)
         else pure ()
     VtyEvent (V.EvKey (V.KChar c) []) ->
-      let input = applyKey c emptyInput
-          next = stepGame input state
-       in if wantsQuit input then halt else put next
+      if chatFocused state
+        then put state {chatDraft = chatDraft state <> [c]}
+        else
+          let input = applyKey c emptyInput
+              next = stepGame input state
+           in if wantsQuit input then halt else put next
     VtyEvent (V.EvKey V.KEsc []) -> halt
     _ -> pure ()
 
@@ -223,8 +271,44 @@ theMap =
     V.defAttr
     [ (attrName "board", fg V.white),
       (attrName "ai", fg V.brightCyan),
+      (attrName "chat", fg V.green),
       (attrName "gameover", fg V.red)
     ]
+
+sendChatMessage :: GameState -> GameState
+sendChatMessage state
+  | null msg = state
+  | otherwise =
+      state
+        { chatDraft = "",
+          chatLog = takeLast chatLogLimit (chatLog state ++ ["You: " <> msg, aiName <> ": " <> aiReply msg state])
+        }
+  where
+    msg = trim (chatDraft state)
+
+aiReply :: String -> GameState -> String
+aiReply raw state
+  | "hello" `isInfixOf` msg || "hi" `isInfixOf` msg = "hello human. please miss the ball."
+  | "name" `isInfixOf` msg = "i am " <> aiName <> ", the paddle philosopher."
+  | "sad" `isInfixOf` msg = "i get sad when you win, yes."
+  | "easy" `isInfixOf` msg = "i can pretend to be easy, but not today."
+  | "gg" `isInfixOf` msg = "gg. i respect your wrists."
+  | "score" `isInfixOf` msg = "score is " <> show (leftScore state) <> " to " <> show (rightScore state)
+  | otherwise = "focus on the ball. i am watching your paddle."
+  where
+    msg = map toLower raw
+
+trim :: String -> String
+trim = dropWhile (== ' ') . reverse . dropWhile (== ' ') . reverse
+
+dropLast :: String -> String
+dropLast [] = []
+dropLast xs = init xs
+
+takeLast :: Int -> [a] -> [a]
+takeLast n xs = drop (length xs - n') xs
+  where
+    n' = max 0 n
 
 applyKey :: Char -> Input -> Input
 applyKey c input =

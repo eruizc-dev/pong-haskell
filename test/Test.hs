@@ -137,6 +137,9 @@ arbGameState = do
         Template.leftScore = ls,
         Template.rightScore = rs,
         Template.frameCount = fc,
+        Template.chatDraft = "",
+        Template.chatLog = [],
+        Template.chatFocused = False,
         Template.isRunning = True
       }
 
