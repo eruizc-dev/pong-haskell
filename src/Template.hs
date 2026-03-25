@@ -42,6 +42,9 @@ import Control.Monad (forever, void)
 import Control.Monad.State.Class (get, put)
 import Data.Char (toLower)
 import Data.List (isInfixOf)
+import System.Environment (lookupEnv)
+import System.Exit (ExitCode (ExitSuccess))
+import System.Process (readProcessWithExitCode)
 import qualified Graphics.Vty as V
 import qualified Graphics.Vty.CrossPlatform as VCross
 
@@ -241,7 +244,9 @@ handleEvent event = do
       put state {chatFocused = not (chatFocused state)}
     VtyEvent (V.EvKey V.KEnter []) ->
       if chatFocused state
-        then put (sendChatMessage state)
+        then do
+          next <- Brick.suspendAndResume' (sendChatMessageIO state)
+          put next
         else pure ()
     VtyEvent (V.EvKey V.KBS []) ->
       if chatFocused state
@@ -275,19 +280,46 @@ theMap =
       (attrName "gameover", fg V.red)
     ]
 
-sendChatMessage :: GameState -> GameState
-sendChatMessage state
-  | null msg = state
-  | otherwise =
-      state
-        { chatDraft = "",
-          chatLog = takeLast chatLogLimit (chatLog state ++ ["You: " <> msg, aiName <> ": " <> aiReply msg state])
-        }
+sendChatMessageIO :: GameState -> IO GameState
+sendChatMessageIO state
+  | null msg = pure state
+  | otherwise = do
+      reply <- ollamaReply msg state
+      pure
+        state
+          { chatDraft = "",
+            chatLog = takeLast chatLogLimit (chatLog state ++ ["You: " <> msg, aiName <> ": " <> reply])
+          }
   where
     msg = trim (chatDraft state)
 
-aiReply :: String -> GameState -> String
-aiReply raw state
+ollamaReply :: String -> GameState -> IO String
+ollamaReply msg state = do
+  envModel <- lookupEnv "OLLAMA_MODEL"
+  let model = maybe "llama3.2:latest" id envModel
+      prompt =
+        unlines
+          [ "You are " <> aiName <> ", an AI pong opponent in a terminal game.",
+            "Be concise (max 2 short sentences), playful, and in lowercase.",
+            "Current score human: " <> show (leftScore state) <> ", ai: " <> show (rightScore state) <> ".",
+            "Player message: " <> msg
+          ]
+  (code, out, err) <- readProcessWithExitCode "ollama" ["run", model, prompt] ""
+  pure $ case code of
+    ExitSuccess ->
+      let cleaned = trim (headLine out)
+       in if null cleaned then fallbackReply msg state else cleaned
+    _ ->
+      let lowerErr = map toLower err
+       in if "could not connect" `isInfixOf` lowerErr || "connection refused" `isInfixOf` lowerErr
+            then "ollama is offline. start it with: ollama serve"
+            else fallbackReply msg state
+
+headLine :: String -> String
+headLine = takeWhile (/= '\n')
+
+fallbackReply :: String -> GameState -> String
+fallbackReply raw state
   | "hello" `isInfixOf` msg || "hi" `isInfixOf` msg = "hello human. please miss the ball."
   | "name" `isInfixOf` msg = "i am " <> aiName <> ", the paddle philosopher."
   | "sad" `isInfixOf` msg = "i get sad when you win, yes."

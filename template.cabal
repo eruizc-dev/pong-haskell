@@ -57,6 +57,7 @@ common common-options
       base >=4.9.1.0 && <4.22.0,
       brick,
       mtl,
+      process,
       vty,
       vty-crossplatform
 
