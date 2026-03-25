@@ -26,6 +26,7 @@ import Brick
     Widget,
     attrName,
     neverShowCursor,
+    padLeftRight,
     str,
     withAttr,
     (<=>)
@@ -74,6 +75,9 @@ boardWidth = 70
 
 boardHeight :: Int
 boardHeight = 24
+
+aiName :: String
+aiName = "Mope-9000"
 
 paddleSize :: Int
 paddleSize = 4
@@ -141,10 +145,13 @@ drawUI state =
   where
     ui =
       str "Terminal Pong (Brick)" <=>
-      str "Singleplayer: You are left paddle (W/S). Quit: Q" <=>
+      str ("Singleplayer vs " <> aiName <> ": You are left paddle (W/S). Quit: Q") <=>
       str ("Score " <> show (leftScore state) <> " : " <> show (rightScore state) <> " (first to " <> show maxScore <> ")") <=>
       str "" <=>
       boardWidget state <=>
+      str "" <=>
+      withAttr (attrName "ai") (str (aiName <> " (AI Opponent)")) <=>
+      padLeftRight 2 (portraitWidget state) <=>
       endLine
     endLine
       | isRunning state = str ""
@@ -154,6 +161,46 @@ boardWidget :: GameState -> Widget Name
 boardWidget state =
   withAttr (attrName "board") $
     foldr (<=>) (str "") (map str (renderBoard state))
+
+portraitWidget :: GameState -> Widget Name
+portraitWidget state =
+  foldr (<=>) (str "") (map str (aiPortrait state))
+
+aiPortrait :: GameState -> [String]
+aiPortrait state
+  | aiLost =
+      [ "   .-''''-.   ",
+        "  /  .--.  \\  ",
+        " |  ( T  T) | ",
+        " |   . -- . | ",
+        " |  / ____\\ | ",
+        "  \\  \\____/ /  ",
+        "   '.__..__.'   ",
+        "   i am sad :(  "
+      ]
+  | aiWon =
+      [ "   .-''''-.   ",
+        "  /  .--.  \\  ",
+        " |  ( ^  ^) | ",
+        " |   .____. | ",
+        " |  /_----_\\| ",
+        "  \\  \\__/  /  ",
+        "   '.__..__.'   ",
+        "   i won! :D   "
+      ]
+  | otherwise =
+      [ "   .-''''-.   ",
+        "  /  .--.  \\  ",
+        " |  ( o  o) | ",
+        " |    .--.  | ",
+        " |  \\_====/ | ",
+        "  \\  '---' /  ",
+        "   '.__..__.'   ",
+        "   AI READY >:) "
+      ]
+  where
+    aiLost = not (isRunning state) && leftScore state > rightScore state
+    aiWon = not (isRunning state) && rightScore state > leftScore state
 
 handleEvent :: BrickEvent Name Tick -> EventM Name GameState ()
 handleEvent event = do
@@ -175,6 +222,7 @@ theMap =
   Brick.attrMap
     V.defAttr
     [ (attrName "board", fg V.white),
+      (attrName "ai", fg V.brightCyan),
       (attrName "gameover", fg V.red)
     ]
 
