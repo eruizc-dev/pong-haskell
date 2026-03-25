@@ -20,22 +20,28 @@ module Template
   )
 where
 
-import Control.Exception (finally)
-import Control.Monad (unless, when)
-import Data.Char (toLower)
-import System.IO
-  ( BufferMode (NoBuffering),
-    Handle,
-    hFlush,
-    hGetBuffering,
-    hGetEcho,
-    hReady,
-    hSetBuffering,
-    hSetEcho,
-    stdin,
-    stdout
+import Brick
+  ( BrickEvent (..),
+    EventM,
+    Widget,
+    attrName,
+    neverShowCursor,
+    str,
+    withAttr,
+    (<=>)
   )
-import Control.Concurrent (threadDelay)
+import qualified Brick
+import Brick.Main (App (..), customMain, halt)
+import Brick.BChan (newBChan, writeBChan)
+import Brick.Util (fg)
+import Brick.Widgets.Border (border)
+import Brick.Widgets.Center (center)
+import Control.Concurrent (forkIO, threadDelay)
+import Control.Monad (forever, void)
+import Control.Monad.State.Class (get, put)
+import Data.Char (toLower)
+import qualified Graphics.Vty as V
+import qualified Graphics.Vty.CrossPlatform as VCross
 
 data GameState = GameState
   { leftPaddle :: !Int,
@@ -58,11 +64,10 @@ data Input = Input
   }
   deriving (Eq, Show)
 
-data TerminalState = TerminalState
-  { oldInBufferMode :: !BufferMode,
-    oldOutBufferMode :: !BufferMode,
-    oldEchoMode :: !Bool
-  }
+data Tick = Tick
+
+data Name = Board
+  deriving (Eq, Ord, Show)
 
 boardWidth :: Int
 boardWidth = 70
@@ -108,59 +113,67 @@ emptyInput = Input 0 0 False
 
 main :: IO ()
 main = do
-  terminal <- setupTerminal
-  putStr "\ESC[2J\ESC[?25l"
-  hFlush stdout
-  gameLoop initialState `finally` teardownTerminal terminal
+  chan <- newBChan 16
+  void . forkIO . forever $ do
+    threadDelay frameMicros
+    writeBChan chan Tick
+  let buildVty = VCross.mkVty V.defaultConfig
+  initialVty <- buildVty
+  void $ customMain initialVty buildVty (Just chan) app initialState
 
-setupTerminal :: IO TerminalState
-setupTerminal = do
-  inBuffer <- hGetBuffering stdin
-  outBuffer <- hGetBuffering stdout
-  echoMode <- hGetEcho stdin
-  hSetBuffering stdin NoBuffering
-  hSetBuffering stdout NoBuffering
-  hSetEcho stdin False
-  pure (TerminalState inBuffer outBuffer echoMode)
+app :: App GameState Tick Name
+app =
+  App
+    { appDraw = drawUI,
+      appChooseCursor = neverShowCursor,
+      appHandleEvent = handleEvent,
+      appStartEvent = pure (),
+      appAttrMap = const theMap
+    }
 
-teardownTerminal :: TerminalState -> IO ()
-teardownTerminal terminal = do
-  hSetBuffering stdin (oldInBufferMode terminal)
-  hSetBuffering stdout (oldOutBufferMode terminal)
-  hSetEcho stdin (oldEchoMode terminal)
-  putStr "\ESC[?25h\ESC[0m\n"
-  hFlush stdout
+drawUI :: GameState -> [Widget Name]
+drawUI state =
+  [ center $ border $ ui
+  ]
+  where
+    ui =
+      str "Terminal Pong (Brick)" <=>
+      str "Left: W/S  Right: O/L  Quit: Q" <=>
+      str ("Score " <> show (leftScore state) <> " : " <> show (rightScore state) <> " (first to " <> show maxScore <> ")") <=>
+      str "" <=>
+      boardWidget state <=>
+      endLine
+    endLine
+      | isRunning state = str ""
+      | otherwise = withAttr (attrName "gameover") (str "Game over. Press Q to exit.")
 
-gameLoop :: GameState -> IO ()
-gameLoop state = do
-  render state
-  if isRunning state
-    then do
-      input <- gatherInput stdin emptyInput
-      let next = stepGame input state
-      threadDelay frameMicros
-      gameLoop next
-    else waitForQuit
+boardWidget :: GameState -> Widget Name
+boardWidget state =
+  withAttr (attrName "board") $
+    foldr (<=>) (str "") (map str (renderBoard state))
 
-waitForQuit :: IO ()
-waitForQuit = do
-  ready <- hReady stdin
-  if ready
-    then do
-      c <- getChar
-      unless (toLower c == 'q') waitForQuit
-    else do
-      threadDelay frameMicros
-      waitForQuit
+handleEvent :: BrickEvent Name Tick -> EventM Name GameState ()
+handleEvent event = do
+  state <- get
+  case event of
+    AppEvent Tick ->
+      if isRunning state
+        then put (stepGame emptyInput state)
+        else pure ()
+    VtyEvent (V.EvKey (V.KChar c) []) ->
+      let input = applyKey c emptyInput
+          next = stepGame input state
+       in if wantsQuit input then halt else put next
+    VtyEvent (V.EvKey V.KEsc []) -> halt
+    _ -> pure ()
 
-gatherInput :: Handle -> Input -> IO Input
-gatherInput handle acc = do
-  ready <- hReady handle
-  if ready
-    then do
-      c <- getChar
-      gatherInput handle (applyKey c acc)
-    else pure acc
+theMap :: Brick.AttrMap
+theMap =
+  Brick.attrMap
+    V.defAttr
+    [ (attrName "board", fg V.white),
+      (attrName "gameover", fg V.red)
+    ]
 
 applyKey :: Char -> Input -> Input
 applyKey c input =
@@ -263,16 +276,6 @@ clampPaddle y = max minY (min maxY y)
   where
     minY = 1 + paddleSize `div` 2
     maxY = boardHeight - 2 - paddleSize `div` 2
-
-render :: GameState -> IO ()
-render state = do
-  putStr "\ESC[H"
-  putStrLn "Terminal Pong  |  Left: W/S   Right: O/L   Quit: Q"
-  putStrLn ("Score  " <> show (leftScore state) <> " : " <> show (rightScore state) <> "  (first to " <> show maxScore <> ")")
-  mapM_ putStrLn (renderBoard state)
-  when (not (isRunning state)) $
-    putStrLn "Game over. Press Q to exit."
-  hFlush stdout
 
 renderBoard :: GameState -> [String]
 renderBoard state =
