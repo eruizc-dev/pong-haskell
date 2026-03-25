@@ -87,6 +87,9 @@ frameMicros = 33_333
 ballMoveEveryNFrames :: Int
 ballMoveEveryNFrames = 3
 
+singlePlayer :: Bool
+singlePlayer = True
+
 leftPaddleX :: Int
 leftPaddleX = 2
 
@@ -138,7 +141,7 @@ drawUI state =
   where
     ui =
       str "Terminal Pong (Brick)" <=>
-      str "Left: W/S  Right: O/L  Quit: Q" <=>
+      str "Singleplayer: You are left paddle (W/S). Quit: Q" <=>
       str ("Score " <> show (leftScore state) <> " : " <> show (rightScore state) <> " (first to " <> show maxScore <> ")") <=>
       str "" <=>
       boardWidget state <=>
@@ -187,12 +190,25 @@ applyKey c input =
 
 stepGame :: Input -> GameState -> GameState
 stepGame input state
-  | wantsQuit input = state {isRunning = False}
+  | wantsQuit effectiveInput = state {isRunning = False}
   | leftScore moved >= maxScore = moved {isRunning = False}
   | rightScore moved >= maxScore = moved {isRunning = False}
   | otherwise = moved
   where
-    moved = maybeMoveBall (movePaddles input state)
+    effectiveInput
+      | singlePlayer = input {rightDelta = aiRightDelta state}
+      | otherwise = input
+    moved = maybeMoveBall (movePaddles effectiveInput state)
+
+aiRightDelta :: GameState -> Int
+aiRightDelta state
+  | targetY < rightPaddle state = -1
+  | targetY > rightPaddle state = 1
+  | otherwise = 0
+  where
+    targetY
+      | ballVx state > 0 = ballY state
+      | otherwise = boardHeight `div` 2
 
 maybeMoveBall :: GameState -> GameState
 maybeMoveBall state

@@ -18,6 +18,23 @@ unitTests =
     [ testCase "clampPaddle keeps value inside range" $ do
         Template.clampPaddle (-100) @?= minPaddle
         Template.clampPaddle 1000 @?= maxPaddle,
+      testCase "singleplayer AI moves right paddle toward ball" $ do
+        let stateUp =
+              Template.initialState
+                { Template.rightPaddle = 15,
+                  Template.ballY = 10,
+                  Template.ballVx = 1
+                }
+            movedUp = Template.stepGame Template.emptyInput stateUp
+            stateDown =
+              Template.initialState
+                { Template.rightPaddle = 8,
+                  Template.ballY = 14,
+                  Template.ballVx = 1
+                }
+            movedDown = Template.stepGame Template.emptyInput stateDown
+        Template.rightPaddle movedUp @?= 14
+        Template.rightPaddle movedDown @?= 9,
       testCase "applyKey updates controls" $ do
         let w = Template.applyKey 'w' Template.emptyInput
             s = Template.applyKey 's' Template.emptyInput
